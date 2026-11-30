@@ -553,6 +553,8 @@ section[hidden],.home-band[hidden]{display:none!important}
 .champ .crest{width:54px;height:54px}
 .champ .c-div{font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.16em;font-size:.6rem;color:var(--gold)}
 .champ .c-name{font-family:'Oswald',sans-serif;font-weight:500;font-size:1.05rem;line-height:1.2}
+.champ .c-mvp{font-family:'Oswald',sans-serif;font-weight:300;text-transform:uppercase;letter-spacing:.1em;font-size:.62rem;color:var(--muted);margin-top:4px}
+.champ .c-mvp b{color:var(--white);font-weight:500;letter-spacing:.06em}
 @media(max-width:720px){.champ-wrap{padding:36px 0;gap:22px}.champ-set{gap:20px;width:100%}.champ{flex:1 1 200px}}
 .hist-season{border:1px solid var(--line);background:var(--charcoal);padding:26px;margin-bottom:18px}
 .hist-top{display:flex;align-items:baseline;justify-content:space-between;gap:14px;flex-wrap:wrap;
@@ -569,7 +571,10 @@ section[hidden],.home-band[hidden]{display:none!important}
 .hist-champ .t{font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.14em;font-size:.58rem;color:var(--muted-2)}
 .hist-meta{font-size:.86rem;color:var(--muted);font-weight:300;line-height:1.6}
 .hist-meta b{color:var(--white);font-weight:500}
-.hist-names{font-size:.82rem;color:var(--muted-2);font-weight:300;margin-top:7px;line-height:1.65}
+.ms-div{font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.16em;font-size:.64rem;color:var(--gold);margin-bottom:10px;padding-bottom:8px;border-bottom:1px solid var(--line)}
+.hist-mvp{display:flex;align-items:center;gap:12px;padding-left:56px}
+.hist-mvp .n{font-family:'Oswald',sans-serif;font-weight:500;font-size:1.02rem}
+.hist-mvp .t{font-family:'Oswald',sans-serif;text-transform:uppercase;letter-spacing:.14em;font-size:.58rem;color:var(--muted-2)}
 /* DNP — admin toggle and the game-log row it produces */
 .dnp-cell{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none;white-space:nowrap}
 .dnp-cell input{accent-color:var(--gold);width:15px;height:15px;cursor:pointer;margin:0}
@@ -1564,7 +1569,7 @@ html.intro-play{overflow:hidden}
   <div class="wrap">
     <span class="eyebrow reveal">League History</span>
     <h1 class="reveal d1">Every <span class="lite">Season.</span></h1>
-    <p class="reveal d2">Champions, the teams that have competed, and everyone who has suited up for The Program Association.</p>
+    <p class="reveal d2">Every champion and every Most Valuable Player in the history of The Program Association.</p>
   </div>
 </header>
 
@@ -1822,6 +1827,22 @@ function normalizeDB(){ // fill in newer fields + migrate older saves
     if(DB.meta.champions===4)DB.meta.champions=0;
   }
   if(!Array.isArray(DB.seasons))DB.seasons=[];
+  /* A season record keeps the champion and the MVP of each division by name, and
+     how many teams and players took part as figures typed in by hand. Earlier
+     builds stored the full name lists; those become counts here, so a season
+     already entered keeps its numbers and loses only the typing. */
+  DB.seasons.forEach(function(s){
+    var dv=s.divisions||(s.divisions={});
+    Object.keys(dv).forEach(function(k){
+      var d=dv[k]||(dv[k]={});
+      if(Array.isArray(d.teams)){if(d.teamCount==null)d.teamCount=d.teams.length;delete d.teams;}
+      if(Array.isArray(d.players)){if(d.playerCount==null)d.playerCount=d.players.length;delete d.players;}
+      if(typeof d.champion!=='string')d.champion='';
+      if(typeof d.mvp!=='string')d.mvp='';
+      d.teamCount=Math.max(0,parseInt(d.teamCount,10)||0);
+      d.playerCount=Math.max(0,parseInt(d.playerCount,10)||0);
+    });
+  });
   /* The Instagram background plate travels with the league data. */
   if(DB.media&&typeof DB.media.igPlate!=='string')DB.media.igPlate='';
   /* Registration details, editable in Admin → Settings. */
@@ -3679,42 +3700,41 @@ var IG_CATS=[{k:'ppg',h1:'Points',h2:'Leaders',unit:'PPG'},{k:'rpg',h1:'Rebound'
              {k:'apg',h1:'Assist',h2:'Leaders',unit:'APG'},{k:'spg',h1:'Steals',h2:'Leaders',unit:'SPG'},
              {k:'bpg',h1:'Blocks',h2:'Leaders',unit:'BPG'}];
 /* ===================== SEASON ARCHIVE =====================
-   A finished season is kept as names only — champions, the teams that played and
-   the players who suited up. Box scores and results are deliberately not archived,
-   so the record stays small enough to travel with the league data forever. */
+   A finished season is kept as the champion and the MVP of each division, plus how
+   many teams and players took part — four small fields, typed in by hand. Rosters,
+   box scores and results are deliberately not archived, so the record stays small
+   enough to travel with the league data forever. */
 function pkey(x){return String(x||'').toLowerCase().replace(/\s+/g,' ').trim();}
 function seasonList(){return (DB.seasons||[]).slice().sort(function(a,b){
   return String(b.endedOn||'').localeCompare(String(a.endedOn||''))||String(b.label||'').localeCompare(String(a.label||''));});}
 function latestSeason(){return seasonList()[0]||null;}
-/* Every distinct team and player across the archive plus the season in progress,
-   so the totals never dip in the window between seasons. */
+/* How many teams and players a finished season had is a figure typed in for that
+   season, not something counted from rosters — the archive holds names only for
+   the champion and the MVP of each division. The season in progress has no record
+   yet, so its live rosters are added in until it does, and the totals never dip. */
+function liveCounts(){
+  var t=0,p=0;
+  eachDiv(function(d){t+=(d.teams||[]).length;p+=(d.players||[]).length;});
+  return {teams:t,players:p};
+}
 function allTime(){
-  var teams={},players={},champs=0,dupes={};
-  (DB.seasons||[]).forEach(function(s){
+  var list=DB.seasons||[],champs=0,mvps=0,teams=0,players=0;
+  list.forEach(function(s){
     Object.keys(s.divisions||{}).forEach(function(k){
       var d=s.divisions[k]||{};
-      (d.teams||[]).forEach(function(n){if(pkey(n))teams[pkey(n)]=n;});
-      (d.players||[]).forEach(function(n){
-        var key=pkey(n);if(!key)return;
-        if(players[key]&&players[key]!==n)dupes[key]=1;
-        players[key]=n;
-      });
       if(d.champion)champs++;
+      if(d.mvp)mvps++;
+      teams+=(+d.teamCount||0);
+      players+=(+d.playerCount||0);
     });
   });
-  eachDiv(function(d){
-    (d.teams||[]).forEach(function(t){if(pkey(t.name))teams[pkey(t.name)]=t.name;});
-    (d.players||[]).forEach(function(p){
-      var key=pkey(p.name);if(!key)return;
-      if(players[key]&&players[key]!==p.name)dupes[key]=1;
-      players[key]=p.name;
-    });
-  });
-  var done=(DB.seasons||[]).length;
+  var done=list.length;
+  if(!done||!seasonIsArchived()){
+    var live=liveCounts();teams+=live.teams;players+=live.players;
+  }
   return {seasons:done||(+DB.meta.seasonsPlayed||0),
-          teams:Object.keys(teams).length,players:Object.keys(players).length,
           champions:done?champs:(+DB.meta.champions||0),
-          variants:Object.keys(dupes).length};
+          mvps:mvps,teams:teams,players:players};
 }
 /* Snapshot of the season in progress, ready to archive. */
 
@@ -3722,13 +3742,6 @@ function allTime(){
    The automatic archive reads the live rosters, which only works while that
    season is still loaded. A season that has already been cleared — or one that
    predates the site — is typed in here instead. Same record shape either way. */
-function parseNameList(text){
-  return String(text||'')
-    .split(/\r?\n|·|,/)               /* newline, the separator the History page prints, or comma */
-    .map(function(x){return cleanName(x);})
-    .filter(function(x){return !!x;})
-    .filter(function(x,i,a){return a.indexOf(x)===i;});   /* drop repeats */
-}
 function seasonById(id){return (DB.seasons||[]).filter(function(s){return s.id===id;})[0]||null;}
 function saveSeasonManual(id,label,title,endedOn,perDiv){
   label=cleanName(label);
@@ -3736,8 +3749,9 @@ function saveSeasonManual(id,label,title,endedOn,perDiv){
   var divisions={};
   Object.keys(perDiv).forEach(function(k){
     var d=perDiv[k];
-    divisions[k]={name:d.name,champion:cleanName(d.champion||''),
-      teams:parseNameList(d.teams),players:parseNameList(d.players)};
+    divisions[k]={name:d.name,champion:cleanName(d.champion||''),mvp:cleanName(d.mvp||''),
+      teamCount:Math.max(0,parseInt(d.teamCount,10)||0),
+      playerCount:Math.max(0,parseInt(d.playerCount,10)||0)};
   });
   var existing=id?seasonById(id):null;
   if(existing){
@@ -3764,18 +3778,23 @@ function manualSeasonForm(){
     var live=DB.divisions[id];
     var d=(ed&&ed.divisions&&ed.divisions[id])||{};
     return '<div class="fld" style="flex:1 1 300px">'+
-      '<label>'+esc(live.name)+' — champion</label>'+
+      '<div class="ms-div">'+esc(live.name)+'</div>'+
+      '<label>Champion</label>'+
       '<input class="inp" id="ms_ch_'+id+'" value="'+esc(d.champion||'')+'" placeholder="Team name">'+
-      '<label style="margin-top:10px">'+esc(live.name)+' — teams</label>'+
-      '<textarea class="inp" id="ms_tm_'+id+'" style="min-height:92px" placeholder="One per line, or separated by commas">'+esc((d.teams||[]).join('\n'))+'</textarea>'+
-      '<label style="margin-top:10px">'+esc(live.name)+' — players</label>'+
-      '<textarea class="inp" id="ms_pl_'+id+'" style="min-height:120px" placeholder="One per line, or separated by commas">'+esc((d.players||[]).join('\n'))+'</textarea>'+
+      '<label style="margin-top:10px">MVP</label>'+
+      '<input class="inp" id="ms_mv_'+id+'" value="'+esc(d.mvp||'')+'" placeholder="Player name">'+
+      '<div class="row" style="margin-top:10px">'+
+        '<div class="fld"><label>Teams</label>'+
+        '<input class="inp" id="ms_tc_'+id+'" type="number" min="0" step="1" value="'+esc(d.teamCount||'')+'" placeholder="8"></div>'+
+        '<div class="fld"><label>Players</label>'+
+        '<input class="inp" id="ms_pc_'+id+'" type="number" min="0" step="1" value="'+esc(d.playerCount||'')+'" placeholder="80"></div>'+
+      '</div>'+
       '</div>';
   }).join('');
   return '<h4 style="margin-top:22px">'+(ed?('Edit '+esc(ed.label)):'Add a season')+'</h4>'+
     '<div class="hint">'+(ed
       ? 'Change anything below and save. The all-time totals and the History page update straight away.'
-      : 'Type in a finished season. Nothing needs to be loaded — just what you remember. Names can be separated by new lines or commas, and pasting a list straight off the History page works too.')+'</div>'+
+      : 'Type in a finished season — the champion and MVP of each division, and how many teams and players took part. Nothing needs to be loaded, and no rosters are needed.')+'</div>'+
     '<div class="row"><div class="fld"><label>Season name</label>'+
       '<input class="inp" id="msLabel" value="'+esc(ed?ed.label:'')+'" placeholder="Season 1"></div>'+
       '<div class="fld"><label>Title <span style="color:var(--muted-2);font-weight:400">— optional</span></label>'+
@@ -3783,7 +3802,7 @@ function manualSeasonForm(){
       '<div class="fld"><label>Completed</label>'+
       '<input class="inp" id="msEnded" type="date" value="'+esc(ed?(ed.endedOn||''):'')+'"></div></div>'+
     '<div class="row">'+cols+'</div>'+
-    '<div class="hint">A champion whose name matches one of the teams picks up that team’s crest automatically.</div>'+
+    '<div class="hint">A champion whose name matches one of your teams picks up that team’s crest automatically. Leave the team and player counts blank if you would rather not publish them.</div>'+
     '<div class="row"><div class="fld" style="flex:1 1 100%">'+
       '<button class="btn-sm primary" id="msSave">'+(ed?'Save changes':'Add season')+'</button>'+
       (ed?' <button class="btn-sm" id="msCancel">Cancel</button>':'')+
@@ -3854,7 +3873,8 @@ function renderChampions(){
   setHTML('homeChampSet',order.map(function(id){
     var d=s.divisions[id];if(!d.champion)return '';
     return '<div class="champ">'+archCrest(d.champion,id)+
-      '<div><div class="c-div">'+esc(d.name||id)+'</div><div class="c-name">'+esc(d.champion)+'</div></div></div>';
+      '<div><div class="c-div">'+esc(d.name||id)+'</div><div class="c-name">'+esc(d.champion)+'</div>'+
+      (d.mvp?'<div class="c-mvp">MVP <b>'+esc(d.mvp)+'</b></div>':'')+'</div></div>';
   }).filter(Boolean).join(''));
 }
 function renderHistory(){
@@ -3863,8 +3883,7 @@ function renderHistory(){
     var AT=allTime();
     var items=[{n:AT.seasons,l:AT.seasons===1?'Season':'Seasons'},
                {n:AT.champions,l:AT.champions===1?'Champion Crowned':'Champions Crowned'},
-               {n:AT.teams,l:AT.teams===1?'Team':'Teams'},
-               {n:AT.players,l:AT.players===1?'Player':'Players'}]
+               {n:AT.mvps,l:AT.mvps===1?'MVP Named':'MVPs Named'}]
       .filter(function(it){return (+it.n||0)>0;});
     band.innerHTML=items.map(function(it,i){
       return '<div class="stat reveal '+(i?('d'+Math.min(i,4)):'')+'"><div class="num" data-count="'+it.n+'">0</div><div class="lbl">'+it.l+'</div></div>';
@@ -3873,7 +3892,7 @@ function renderHistory(){
   var el=document.getElementById('historyList');if(!el)return;
   var list=seasonList();
   if(!list.length){
-    el.innerHTML='<div class="sec-empty"><b>No seasons recorded yet.</b> Past seasons are added from Admin → Settings → Season History.</div>';
+    el.innerHTML='<div class="sec-empty"><b>No seasons recorded yet.</b> Past champions and MVPs are added from Admin → Settings → Season History.</div>';
     return;
   }
   el.innerHTML=list.map(function(s){
@@ -3883,11 +3902,10 @@ function renderHistory(){
       var champ=d.champion
         ? '<div class="hist-champ">'+archCrest(d.champion,id)+'<div><div class="t">Champion</div><div class="n">'+esc(d.champion)+'</div></div></div>'
         : '<div class="hist-champ"><div><div class="t">Champion</div><div class="n" style="color:var(--muted-2)">Not recorded</div></div></div>';
-      var teams=(d.teams||[]),players=(d.players||[]);
-      return '<div class="hist-div"><div class="hd">'+esc(d.name||id)+'</div>'+champ+
-        '<div class="hist-meta"><b>'+teams.length+'</b> team'+(teams.length===1?'':'s')+
-        ' · <b>'+players.length+'</b> player'+(players.length===1?'':'s')+'</div>'+
-        (teams.length?'<div class="hist-names">'+esc(teams.join(' · '))+'</div>':'')+'</div>';
+      var mvp=d.mvp?('<div class="hist-mvp"><div><div class="t">Most Valuable Player</div><div class="n">'+esc(d.mvp)+'</div></div></div>'):'';
+      /* Champions and MVPs only. The team and player figures entered alongside them
+         feed the all-time totals, and are deliberately not printed on the card. */
+      return '<div class="hist-div"><div class="hd">'+esc(d.name||id)+'</div>'+champ+mvp+'</div>';
     }).join('');
     return '<div class="hist-season reveal"><div class="hist-top">'+
       '<div class="hist-ttl">'+esc(s.label||'Season')+(s.title?' <span>“'+esc(s.title)+'”</span>':'')+'</div>'+
@@ -4297,24 +4315,29 @@ function tabSettings(){
       ? '<div class="hint" style="margin-top:6px">Admin sign-in is managed by your secure cloud login (email &amp; password). To change your password or add another admin, use your Supabase project → <b>Authentication → Users</b>. The old PIN is no longer used while cloud login is active.</div>'
       : '<div class="row"><div class="fld"><label>Admin PIN</label><input class="inp" id="sPin" value="'+esc(m.pin)+'"></div></div>')+
         '<h4 style="margin-top:26px">Season History</h4>'+
-    '<div class="hint">Past seasons are entered by hand below — champions, the teams that played and the players who suited up. Names only, no box scores. These feed the champions band on the homepage, the History page and the all-time totals.</div>'+
+    '<div class="hint">Past seasons are entered by hand below — the champion and the MVP of each division, and how many teams and players took part. No rosters and no box scores. These feed the champions band on the homepage, the History page and the all-time totals.</div>'+
     (function(){
       var list=seasonList();
       if(!list.length)return '<div class="hint">No seasons archived yet.</div>';
       var AT=allTime();
-      return '<table class="adm-table"><thead><tr><th>Season</th><th>Champions</th><th>Teams</th><th>Players</th><th></th></tr></thead><tbody>'+
+      return '<table class="adm-table"><thead><tr><th>Season</th><th>Champions</th><th>MVPs</th><th>Teams</th><th>Players</th><th></th></tr></thead><tbody>'+
         list.map(function(sr){
           var ids=Object.keys(sr.divisions||{});
-          var ch=ids.map(function(id){var dv=sr.divisions[id]||{};return dv.champion?(esc(dv.champion)):'';}).filter(Boolean).join(', ')||'—';
-          var tn=ids.reduce(function(a,id){return a+((sr.divisions[id].teams||[]).length);},0);
-          var pn=ids.reduce(function(a,id){return a+((sr.divisions[id].players||[]).length);},0);
+          var pick=function(key){
+            return ids.map(function(id){return esc((sr.divisions[id]||{})[key]||'');})
+              .filter(Boolean).join(', ')||'—';
+          };
+          var tn=ids.reduce(function(a,id){return a+(+sr.divisions[id].teamCount||0);},0);
+          var pn=ids.reduce(function(a,id){return a+(+sr.divisions[id].playerCount||0);},0);
           return '<tr><td style="color:var(--white)">'+esc(sr.label||'Season')+(sr.title?' · '+esc(sr.title):'')+'</td>'+
-            '<td>'+ch+'</td><td>'+tn+'</td><td>'+pn+'</td>'+
+            '<td>'+pick('champion')+'</td><td>'+pick('mvp')+'</td>'+
+            '<td>'+(tn||'—')+'</td><td>'+(pn||'—')+'</td>'+
             '<td><button class="btn-sm" data-edit-season="'+sr.id+'">Edit</button> '+
             '<button class="btn-sm danger" data-del-season="'+sr.id+'">Delete</button></td></tr>';
         }).join('')+'</tbody></table>'+
-        '<div class="hint">All-time: <b>'+AT.seasons+'</b> season'+(AT.seasons===1?'':'s')+' · <b>'+AT.teams+'</b> teams · <b>'+AT.players+'</b> unique players'+
-        (AT.variants?' · <span style="color:var(--gold)">'+AT.variants+' name'+(AT.variants===1?'':'s')+' spelled inconsistently across seasons — worth tidying so nobody is counted twice</span>':'')+'.</div>';
+        '<div class="hint">Recorded: <b>'+AT.seasons+'</b> season'+(AT.seasons===1?'':'s')+
+        ' · <b>'+AT.champions+'</b> champion'+(AT.champions===1?'':'s')+
+        ' · <b>'+AT.mvps+'</b> MVP'+(AT.mvps===1?'':'s')+'.</div>';
     })()+
     manualSeasonForm()+
     (function(){
@@ -4333,7 +4356,7 @@ function tabSettings(){
             '<div class="row"><div class="fld" style="flex:1 1 100%">'+
             '<button class="btn-sm danger" id="newSeasonBtn">Start new season</button></div></div>'
           : '<div class="hint" style="color:var(--gold)"><b>Record '+esc(m.season||'this season')+' first.</b> '+
-            'No season has been saved under that name yet. Add it under Season History above so the champions and the players who took part are kept, then come back.</div>')+
+            'No season has been saved under that name yet. Add it under Season History above so its champions and MVPs are kept, then come back.</div>')+
         '';
     })()+
     '<h4 style="margin-top:26px">Registration Emails</h4>'+
@@ -4361,8 +4384,9 @@ function wire(){
     var per={};
     (DB.meta.divOrder||Object.keys(DB.divisions)).forEach(function(id){
       if(!DB.divisions[id])return;
-      var ch=q('ms_ch_'+id), tm=q('ms_tm_'+id), pl=q('ms_pl_'+id);
-      per[id]={name:DB.divisions[id].name,champion:ch?ch.value:'',teams:tm?tm.value:'',players:pl?pl.value:''};
+      var ch=q('ms_ch_'+id), mv=q('ms_mv_'+id), tc=q('ms_tc_'+id), pc=q('ms_pc_'+id);
+      per[id]={name:DB.divisions[id].name,champion:ch?ch.value:'',mvp:mv?mv.value:'',
+               teamCount:tc?tc.value:0,playerCount:pc?pc.value:0};
     });
     saveSeasonManual(DB._editSeason||null,q('msLabel').value,q('msTitle').value,q('msEnded').value,per);
   });
