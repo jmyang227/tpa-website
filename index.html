@@ -3717,25 +3717,6 @@ function allTime(){
           variants:Object.keys(dupes).length};
 }
 /* Snapshot of the season in progress, ready to archive. */
-function seasonDraft(){
-  var out={};
-  eachDiv(function(d,id){
-    out[id]={name:d.name,champion:'',
-      teams:(d.teams||[]).map(function(t){return t.name;}).filter(Boolean),
-      players:(d.players||[]).map(function(p){return p.name;}).filter(Boolean)};
-  });
-  return out;
-}
-function archiveSeason(champs){
-  var draft=seasonDraft();
-  Object.keys(draft).forEach(function(id){draft[id].champion=cleanName((champs||{})[id]||'');});
-  var rec={id:'s_'+Math.random().toString(36).slice(2,9),
-    label:DB.meta.season||'Season',title:DB.meta.title||'',
-    endedOn:new Date().toISOString().slice(0,10),divisions:draft};
-  DB.seasons=(DB.seasons||[]).concat([rec]);
-  saveDB();renderAll();renderAdmin();
-  toast((rec.label||'Season')+' archived ✓');
-}
 
 /* ---- Entering a past season by hand ----
    The automatic archive reads the live rosters, which only works while that
@@ -3791,10 +3772,10 @@ function manualSeasonForm(){
       '<textarea class="inp" id="ms_pl_'+id+'" style="min-height:120px" placeholder="One per line, or separated by commas">'+esc((d.players||[]).join('\n'))+'</textarea>'+
       '</div>';
   }).join('');
-  return '<h4 style="margin-top:26px">'+(ed?('Edit '+esc(ed.label)):'Add a season by hand')+'</h4>'+
+  return '<h4 style="margin-top:22px">'+(ed?('Edit '+esc(ed.label)):'Add a season')+'</h4>'+
     '<div class="hint">'+(ed
       ? 'Change anything below and save. The all-time totals and the History page update straight away.'
-      : 'For a season that has already been cleared, or one from before the site existed. Nothing needs to be loaded — just type what you remember. Names can be separated by new lines or commas, and pasting a list straight off the History page works too.')+'</div>'+
+      : 'Type in a finished season. Nothing needs to be loaded — just what you remember. Names can be separated by new lines or commas, and pasting a list straight off the History page works too.')+'</div>'+
     '<div class="row"><div class="fld"><label>Season name</label>'+
       '<input class="inp" id="msLabel" value="'+esc(ed?ed.label:'')+'" placeholder="Season 1"></div>'+
       '<div class="fld"><label>Title <span style="color:var(--muted-2);font-weight:400">— optional</span></label>'+
@@ -3892,7 +3873,7 @@ function renderHistory(){
   var el=document.getElementById('historyList');if(!el)return;
   var list=seasonList();
   if(!list.length){
-    el.innerHTML='<div class="sec-empty"><b>No seasons archived yet.</b> A finished season is added here from Admin → Settings → Season Archive.</div>';
+    el.innerHTML='<div class="sec-empty"><b>No seasons recorded yet.</b> Past seasons are added from Admin → Settings → Season History.</div>';
     return;
   }
   el.innerHTML=list.map(function(s){
@@ -4315,20 +4296,8 @@ function tabSettings(){
     (sbOn()
       ? '<div class="hint" style="margin-top:6px">Admin sign-in is managed by your secure cloud login (email &amp; password). To change your password or add another admin, use your Supabase project → <b>Authentication → Users</b>. The old PIN is no longer used while cloud login is active.</div>'
       : '<div class="row"><div class="fld"><label>Admin PIN</label><input class="inp" id="sPin" value="'+esc(m.pin)+'"></div></div>')+
-    '<h4 style="margin-top:26px">Season Archive</h4>'+
-    '<div class="hint">Two ways in. <b>Archive the current season</b> below reads the rosters loaded right now — use it while the season is still in the system. <b>Add a season by hand</b> further down is for a season already cleared, or one from before the site existed. Either way it stores champions, teams and players — names only, no box scores. Archiving changes nothing about the current season.</div>'+
-    (function(){
-      var d=seasonDraft(), ids=Object.keys(d);
-      var rows=ids.map(function(id){
-        var opts=(DB.divisions[id].teams||[]).map(function(t){return '<option value="'+esc(t.name)+'">'+esc(t.name)+'</option>';}).join('');
-        return '<div class="fld"><label>'+esc(d[id].name)+' champion</label>'+
-          '<select class="inp" id="arch_'+id+'"><option value="">\u2014 Not recorded \u2014</option>'+opts+'</select>'+
-          '<div class="hint" style="margin-top:4px">'+d[id].teams.length+' teams · '+d[id].players.length+' players will be saved</div></div>';
-      }).join('');
-      return '<div class="row">'+rows+'</div>'+
-        '<div class="row"><div class="fld" style="flex:1 1 100%">'+
-        '<button class="btn-sm primary" id="archSave">Archive '+esc(m.season||'this season')+'</button></div></div>';
-    })()+
+        '<h4 style="margin-top:26px">Season History</h4>'+
+    '<div class="hint">Past seasons are entered by hand below — champions, the teams that played and the players who suited up. Names only, no box scores. These feed the champions band on the homepage, the History page and the all-time totals.</div>'+
     (function(){
       var list=seasonList();
       if(!list.length)return '<div class="hint">No seasons archived yet.</div>';
@@ -4363,8 +4332,8 @@ function tabSettings(){
             (nxt?' The season label becomes <b>'+esc(nxt)+'</b>.':' Remember to update the season label above afterwards.')+'</div>'+
             '<div class="row"><div class="fld" style="flex:1 1 100%">'+
             '<button class="btn-sm danger" id="newSeasonBtn">Start new season</button></div></div>'
-          : '<div class="hint" style="color:var(--gold)"><b>Archive '+esc(m.season||'this season')+' first.</b> '+
-            'Nothing has been archived under that name yet, and the archive reads these rosters to build its record \u2014 clearing now would lose who played. Use the Season Archive above, then come back.</div>')+
+          : '<div class="hint" style="color:var(--gold)"><b>Record '+esc(m.season||'this season')+' first.</b> '+
+            'No season has been saved under that name yet. Add it under Season History above so the champions and the players who took part are kept, then come back.</div>')+
         '';
     })()+
     '<h4 style="margin-top:26px">Registration Emails</h4>'+
@@ -4388,11 +4357,6 @@ function wire(){
   // stats
   if(q('loadWk'))q('loadWk').addEventListener('click',function(){DB._wk=+q('wkSel').value||1;DB._tm=q('tmSel').value;renderAdmin();});
   if(q('tmSel'))q('tmSel').addEventListener('change',function(){DB._wk=+q('wkSel').value||1;DB._tm=q('tmSel').value;renderAdmin();});
-  if(q('archSave'))q('archSave').addEventListener('click',function(){
-    var champs={};
-    Object.keys(DB.divisions).forEach(function(id){var el=q('arch_'+id);if(el)champs[id]=el.value;});
-    archiveSeason(champs);
-  });
   if(q('msSave'))q('msSave').addEventListener('click',function(){
     var per={};
     (DB.meta.divOrder||Object.keys(DB.divisions)).forEach(function(id){
