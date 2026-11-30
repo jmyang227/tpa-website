@@ -3737,6 +3737,78 @@ function archiveSeason(champs){
   toast((rec.label||'Season')+' archived ✓');
 }
 
+/* ---- Entering a past season by hand ----
+   The automatic archive reads the live rosters, which only works while that
+   season is still loaded. A season that has already been cleared — or one that
+   predates the site — is typed in here instead. Same record shape either way. */
+function parseNameList(text){
+  return String(text||'')
+    .split(/\r?\n|·|,/)               /* newline, the separator the History page prints, or comma */
+    .map(function(x){return cleanName(x);})
+    .filter(function(x){return !!x;})
+    .filter(function(x,i,a){return a.indexOf(x)===i;});   /* drop repeats */
+}
+function seasonById(id){return (DB.seasons||[]).filter(function(s){return s.id===id;})[0]||null;}
+function saveSeasonManual(id,label,title,endedOn,perDiv){
+  label=cleanName(label);
+  if(!label){toast('Give the season a name first');return false;}
+  var divisions={};
+  Object.keys(perDiv).forEach(function(k){
+    var d=perDiv[k];
+    divisions[k]={name:d.name,champion:cleanName(d.champion||''),
+      teams:parseNameList(d.teams),players:parseNameList(d.players)};
+  });
+  var existing=id?seasonById(id):null;
+  if(existing){
+    existing.label=label;existing.title=cleanName(title);
+    existing.endedOn=endedOn||existing.endedOn;existing.divisions=divisions;
+    toast('Season updated ✓');
+  }else{
+    DB.seasons=(DB.seasons||[]).concat([{
+      id:'s_'+Math.random().toString(36).slice(2,9),
+      label:label,title:cleanName(title),
+      endedOn:endedOn||new Date().toISOString().slice(0,10),
+      divisions:divisions}]);
+    toast('Season added ✓');
+  }
+  DB._editSeason=null;
+  saveDB();renderAll();renderAdmin();
+  return true;
+}
+/* The form, used for both a new season and an edit. */
+function manualSeasonForm(){
+  var ed=DB._editSeason?seasonById(DB._editSeason):null;
+  var ids=(DB.meta.divOrder||Object.keys(DB.divisions)).filter(function(i){return DB.divisions[i];});
+  var cols=ids.map(function(id){
+    var live=DB.divisions[id];
+    var d=(ed&&ed.divisions&&ed.divisions[id])||{};
+    return '<div class="fld" style="flex:1 1 300px">'+
+      '<label>'+esc(live.name)+' — champion</label>'+
+      '<input class="inp" id="ms_ch_'+id+'" value="'+esc(d.champion||'')+'" placeholder="Team name">'+
+      '<label style="margin-top:10px">'+esc(live.name)+' — teams</label>'+
+      '<textarea class="inp" id="ms_tm_'+id+'" style="min-height:92px" placeholder="One per line, or separated by commas">'+esc((d.teams||[]).join('\n'))+'</textarea>'+
+      '<label style="margin-top:10px">'+esc(live.name)+' — players</label>'+
+      '<textarea class="inp" id="ms_pl_'+id+'" style="min-height:120px" placeholder="One per line, or separated by commas">'+esc((d.players||[]).join('\n'))+'</textarea>'+
+      '</div>';
+  }).join('');
+  return '<h4 style="margin-top:26px">'+(ed?('Edit '+esc(ed.label)):'Add a season by hand')+'</h4>'+
+    '<div class="hint">'+(ed
+      ? 'Change anything below and save. The all-time totals and the History page update straight away.'
+      : 'For a season that has already been cleared, or one from before the site existed. Nothing needs to be loaded — just type what you remember. Names can be separated by new lines or commas, and pasting a list straight off the History page works too.')+'</div>'+
+    '<div class="row"><div class="fld"><label>Season name</label>'+
+      '<input class="inp" id="msLabel" value="'+esc(ed?ed.label:'')+'" placeholder="Season 1"></div>'+
+      '<div class="fld"><label>Title <span style="color:var(--muted-2);font-weight:400">— optional</span></label>'+
+      '<input class="inp" id="msTitle" value="'+esc(ed?(ed.title||''):'')+'" placeholder="The Introduction"></div>'+
+      '<div class="fld"><label>Completed</label>'+
+      '<input class="inp" id="msEnded" type="date" value="'+esc(ed?(ed.endedOn||''):'')+'"></div></div>'+
+    '<div class="row">'+cols+'</div>'+
+    '<div class="hint">A champion whose name matches one of the teams picks up that team’s crest automatically.</div>'+
+    '<div class="row"><div class="fld" style="flex:1 1 100%">'+
+      '<button class="btn-sm primary" id="msSave">'+(ed?'Save changes':'Add season')+'</button>'+
+      (ed?' <button class="btn-sm" id="msCancel">Cancel</button>':'')+
+      '</div></div>';
+}
+
 /* ---- Start New Season ----
    Clears everything that belongs to the season just finished and leaves the
    things you want to carry forward. Teams and rosters survive so they can be
@@ -4244,7 +4316,7 @@ function tabSettings(){
       ? '<div class="hint" style="margin-top:6px">Admin sign-in is managed by your secure cloud login (email &amp; password). To change your password or add another admin, use your Supabase project → <b>Authentication → Users</b>. The old PIN is no longer used while cloud login is active.</div>'
       : '<div class="row"><div class="fld"><label>Admin PIN</label><input class="inp" id="sPin" value="'+esc(m.pin)+'"></div></div>')+
     '<h4 style="margin-top:26px">Season Archive</h4>'+
-    '<div class="hint">When a season finishes, archive it here. It stores the champions, the teams that played and the players who suited up — names only, no box scores — so the all-time totals on the homepage and the History page keep growing. Archiving changes nothing about the current season; clear box scores separately from the Import tab when you are ready for the next one.</div>'+
+    '<div class="hint">Two ways in. <b>Archive the current season</b> below reads the rosters loaded right now — use it while the season is still in the system. <b>Add a season by hand</b> further down is for a season already cleared, or one from before the site existed. Either way it stores champions, teams and players — names only, no box scores. Archiving changes nothing about the current season.</div>'+
     (function(){
       var d=seasonDraft(), ids=Object.keys(d);
       var rows=ids.map(function(id){
@@ -4269,11 +4341,13 @@ function tabSettings(){
           var pn=ids.reduce(function(a,id){return a+((sr.divisions[id].players||[]).length);},0);
           return '<tr><td style="color:var(--white)">'+esc(sr.label||'Season')+(sr.title?' · '+esc(sr.title):'')+'</td>'+
             '<td>'+ch+'</td><td>'+tn+'</td><td>'+pn+'</td>'+
-            '<td><button class="btn-sm danger" data-del-season="'+sr.id+'">Delete</button></td></tr>';
+            '<td><button class="btn-sm" data-edit-season="'+sr.id+'">Edit</button> '+
+            '<button class="btn-sm danger" data-del-season="'+sr.id+'">Delete</button></td></tr>';
         }).join('')+'</tbody></table>'+
         '<div class="hint">All-time: <b>'+AT.seasons+'</b> season'+(AT.seasons===1?'':'s')+' · <b>'+AT.teams+'</b> teams · <b>'+AT.players+'</b> unique players'+
         (AT.variants?' · <span style="color:var(--gold)">'+AT.variants+' name'+(AT.variants===1?'':'s')+' spelled inconsistently across seasons — worth tidying so nobody is counted twice</span>':'')+'.</div>';
     })()+
+    manualSeasonForm()+
     (function(){
       var t=newSeasonTally(), ok=seasonIsArchived(), nxt=nextSeasonLabel(m.season);
       return '<h4 style="margin-top:26px">Start New Season</h4>'+
@@ -4319,6 +4393,20 @@ function wire(){
     Object.keys(DB.divisions).forEach(function(id){var el=q('arch_'+id);if(el)champs[id]=el.value;});
     archiveSeason(champs);
   });
+  if(q('msSave'))q('msSave').addEventListener('click',function(){
+    var per={};
+    (DB.meta.divOrder||Object.keys(DB.divisions)).forEach(function(id){
+      if(!DB.divisions[id])return;
+      var ch=q('ms_ch_'+id), tm=q('ms_tm_'+id), pl=q('ms_pl_'+id);
+      per[id]={name:DB.divisions[id].name,champion:ch?ch.value:'',teams:tm?tm.value:'',players:pl?pl.value:''};
+    });
+    saveSeasonManual(DB._editSeason||null,q('msLabel').value,q('msTitle').value,q('msEnded').value,per);
+  });
+  if(q('msCancel'))q('msCancel').addEventListener('click',function(){DB._editSeason=null;renderAdmin();});
+  document.querySelectorAll('[data-edit-season]').forEach(function(btn){btn.addEventListener('click',function(){
+    DB._editSeason=btn.dataset.editSeason;renderAdmin();
+    var f=document.getElementById('msLabel');if(f)f.scrollIntoView({block:'center'});
+  });});
   if(q('newSeasonBtn'))q('newSeasonBtn').addEventListener('click',function(){
     var t=newSeasonTally(), nxt=nextSeasonLabel(DB.meta.season);
     var msg='Start a new season?\n\nThis permanently removes:\n'+
