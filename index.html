@@ -164,6 +164,21 @@ header.scrolled{background:rgba(10,10,11,.82);backdrop-filter:blur(18px);border-
 /* Team crests: when a team has a logo the circular initials chip becomes a free-standing mark. */
 .crest.has-logo{width:46px;height:36px;border-radius:0;background:transparent;border-color:transparent!important;padding:0}
 .crest.has-logo img{width:100%;height:100%;object-fit:contain;display:block}
+/* A compact crest for standing beside a team name in running text: the MVP
+   ladder, the featured-player cards, the back-to-roster control and the season
+   cards. Three classes deep so it outranks the .crest.has-logo sizing above. */
+.crest.crest-xs{width:22px;height:22px;font-size:.46rem;display:inline-grid;vertical-align:-6px;margin-right:7px}
+.crest.crest-xs.has-logo{width:28px;height:21px;vertical-align:-5px}
+.pl-back .crest.crest-xs{margin-right:0}
+.mvp-row .tm,.player-body .team-of{display:flex;align-items:center}
+.season-card .big .gw-line{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.season-card .big .gw-line em{font-style:normal;color:var(--gold-bright);font-size:1.1rem}
+.season-card .big .gw-line .crest-xs{margin-right:0}
+/* Keep a crest and the name it belongs to on the same line when a caption wraps. */
+.tpair{white-space:nowrap;display:inline-block}
+/* The MVP ladder's team line is small caps, so its crest is trimmed to match. */
+.mvp-row .tm .crest.crest-xs{width:18px;height:18px}
+.mvp-row .tm .crest.crest-xs.has-logo{width:24px;height:18px}
 .team-card .logo-c.has-logo{width:112px;height:84px;border-radius:0;background:transparent;border-color:transparent!important;padding:0;margin-bottom:14px}
 .team-card .logo-c.has-logo img{width:100%;height:100%;object-fit:contain;display:block;filter:drop-shadow(0 4px 12px rgba(0,0,0,.55))}
 .tm-head .rc.has-logo{width:72px;height:56px;border-radius:0;background:transparent;border-color:transparent!important;padding:0}
@@ -1961,9 +1976,11 @@ TEAM_LOGOS['theheatcheck']=TEAM_LOGOS['heatcheck'];
 function teamLogo(t,divId){ if(!t)return ''; if(t.logo)return t.logo;
   var d=divId||((typeof DB!=='undefined'&&DB.meta)?DB.meta.activeDivision:'')||'';
   return TEAM_LOGOS[d+':'+nkey(t.name)] || TEAM_LOGOS[nkey(t.name)] || TEAM_LOGOS[nkey(t.short)] || ''; }
-function crestHTML(t,extra){ var L=teamLogo(t), st=(extra||'')+'border-color:'+t.color+';color:'+t.color;
-  return '<span class="crest'+(L?' has-logo':'')+'" style="'+st+'" data-short="'+esc(t.short)+'">'+
+function crestHTML(t,extra,cls){ var L=teamLogo(t), st=(extra||'')+'border-color:'+t.color+';color:'+t.color;
+  return '<span class="crest'+(cls?' '+cls:'')+(L?' has-logo':'')+'" style="'+st+'" data-short="'+esc(t.short)+'">'+
     (L?'<img src="'+L+'" alt="" loading="lazy">':esc(t.short))+'</span>'; }
+/* A team's mark at text size, for the places that used to print the name alone. */
+function crestInline(t){ return (t&&t.name)?crestHTML(t,'','crest-xs'):''; }
 /* ---- Missing-crest safety net ----
    A logo served as a file can 404 — before the logos folder reaches the server, or
    after one is renamed. A logo <img> is drawn in eight different places (team cards,
@@ -2264,7 +2281,7 @@ function renderMvp(){
     var val=s.gp>0?(s.ppg.toFixed(1)+' PPG'):'';
     return '<div class="mvp-row reveal '+(i?'d'+Math.min(i,4):'')+(i===0?' first':'')+'"><div class="rk">'+(i+1)+'</div>'+
       '<span class="rk-dot" style="background:'+t.color+'"></span>'+
-      '<div class="mvp-info"><div class="nm">'+esc(p.name)+'</div><div class="tm">'+esc(t.name)+'</div></div>'+
+      '<div class="mvp-info"><div class="nm">'+esc(p.name)+'</div><div class="tm">'+crestInline(t)+esc(t.name)+'</div></div>'+
       '<div class="val">'+val+'</div></div>';
   }).join('');
 }
@@ -2827,9 +2844,18 @@ function renderSeason(){
   var real=DIV().results.filter(function(r){return r.aS>0&&r.bS>0;});
   var top=real.slice().sort(function(a,b){return (b.aS+b.bS)-(a.aS+a.bS);})[0];
   var topStr=top?(Math.max(top.aS,top.bS)+' – '+Math.min(top.aS,top.bS)):'—';
-  var topMeta=top?((top.aS>top.bS?teamById(top.aId).name:teamById(top.bId).name)+' def. '+(top.aS>top.bS?teamById(top.bId).name:teamById(top.aId).name)):'No results yet';
+  /* Winner first, each side carrying its crest. */
+  var topW=top?teamById(top.aS>top.bS?top.aId:top.bId):null;
+  var topL=top?teamById(top.aS>top.bS?top.bId:top.aId):null;
+  var topMeta=(topW&&topL)
+    ? ('<span class="tpair">'+crestInline(topW)+esc(topW.name)+'</span> def. '+
+       '<span class="tpair">'+crestInline(topL)+esc(topL.name)+'</span>')
+    : 'No results yet';
   var gw=DIV().gotw||{}, gwA=teamById(gw.aId), gwB=teamById(gw.bId);
-  var gwBig=(gwA&&gwB)?(gwA.short+' vs '+gwB.short):'TBA';
+  var gwBig=(gwA&&gwB)
+    ? ('<span class="gw-line">'+crestHTML(gwA,'','crest-xs')+esc(gwA.short)+
+       '<em>vs</em>'+esc(gwB.short)+crestHTML(gwB,'','crest-xs')+'</span>')
+    : 'TBA';
   var gwMeta=(gwA&&gwB)?([gw.date,gw.note].filter(Boolean).join(' · ')||'Marquee matchup'):'Set in the admin panel';
   var cards=[
     {k:'Game Night',big:DIV().night,meta:DB.meta.time},
@@ -2914,7 +2940,7 @@ function renderFeatured(){
     return '<div class="player-card reveal '+(i?'d'+i:'')+'">'+
       '<div class="player-photo">'+(teamLogo(t)?'<div class="no logo-wm"><img src="'+teamLogo(t)+'" alt="" loading="lazy"></div>':'<div class="no" style="color:'+hexA(t.color,.14)+'">'+t.short+'</div>')+
       '<div class="pos" style="border-color:'+t.color+';color:'+t.color+'">'+role+'</div></div>'+
-      '<div class="player-body"><h3>'+x.p.name+'</h3><div class="team-of">'+t.name+(x.p.captain?' · Captain':'')+'</div>'+
+      '<div class="player-body"><h3>'+x.p.name+'</h3><div class="team-of">'+crestInline(t)+t.name+(x.p.captain?' · Captain':'')+'</div>'+
       '<div class="player-stats">'+
         '<div class="ps"><div class="v">'+(has?x.s.ppg.toFixed(1):'TBA')+'</div><div class="l">PPG</div></div>'+
         '<div class="ps"><div class="v">'+(has?x.s.rpg.toFixed(1):'TBA')+'</div><div class="l">RPG</div></div>'+
@@ -3187,7 +3213,7 @@ function openPlayer(pid){
 
   /* Back control so a visitor can return to the roster and pick another player. */
   var back=(team&&team.id)?('<button type="button" class="pl-back" data-back-team="'+team.id+'">'+
-    '<span aria-hidden="true">←</span> Back to '+esc(team.name)+' roster</button>'):'';
+    '<span aria-hidden="true">←</span> Back to '+crestInline(team)+esc(team.name)+' roster</button>'):'';
   var head=back+'<div class="pl-head" style="--tc:'+team.color+'">'+
     '<span class="pc'+(teamLogo(team)?' has-logo':'')+'">'+
       (teamLogo(team)?'<img src="'+teamLogo(team)+'" alt="">':esc(team.short||'')) +'</span>'+
